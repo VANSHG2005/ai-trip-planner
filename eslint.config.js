@@ -26,4 +26,5 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]|^motion$|^AnimatePresence$' }],
     },
   },
+  {files:['api/**/*.js','server/**/*.js','tests/**/*.js','vite.config.js'],languageOptions:{globals:globals.node}},
 ])

@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "target": "ES2023",
+    "types": ["node"]
+  },
+  "include": ["server/**/*.js", "api/**/*.js", "shared/**/*.js", "src/lib/plannerStream.js"]
+}
