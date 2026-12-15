@@ -1,12 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Bot, Send, ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react'
-import { GoogleGenAI } from '@google/genai'
-
-const KEY   = import.meta.env.VITE_GOOGLE_GEMINI_API_KEY
-const MODEL = 'gemini-2.5-flash'
+import { plannerRequest } from '@/lib/planner'
 
 const SUGGESTIONS = [
+  'Make Day 1 more relaxed.',
+  'Show me the route for Day 1.',
   'What should I pack for this trip?',
   'What is the best local food to try?',
   'How do I get around the city?',
@@ -17,20 +16,16 @@ const SUGGESTIONS = [
   'How much should I budget per day?',
 ]
 
-export default function TripAIChat({ trip }) {
+export default function TripAIChat({ trip, onTripChange }) {
   const [expanded, setExpanded] = useState(false)
-  const [messages, setMessages] = useState([])
+  const [messages, setMessages] = useState(trip.planner?.messages || [])
   const [input,    setInput]    = useState('')
   const [loading,  setLoading]  = useState(false)
   const bottomRef = useRef(null)
 
   const location = trip?.userSelection?.location?.properties?.formatted || 'the destination'
-  const budget   = trip?.userSelection?.budget || 'moderate'
-  const days     = trip?.userSelection?.noOfDays || '?'
-  const traveler = trip?.userSelection?.traveler || 'travellers'
-  const notes    = trip?.tripData?.tripData?.notes || ''
-  const itinerary = trip?.tripData?.tripData?.itinerary || []
-  const dayNames  = itinerary.map(d => d.day).join(', ')
+  const days = trip.userSelection?.noOfDays
+  const pending = useRef(null)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -45,41 +40,14 @@ export default function TripAIChat({ trip }) {
     setLoading(true)
 
     try {
-      if (!KEY || KEY.length < 10) throw new Error('No Gemini API key configured.')
-
-      const ai = new GoogleGenAI({ apiKey: KEY })
-      const systemCtx = `You are a helpful AI travel assistant for TripCortex.
-Trip details: ${days}-day trip to ${location}, ${budget} budget, ${traveler}.
-Itinerary overview: ${dayNames}.
-Travel notes: ${notes}
-Answer concisely (under 150 words). Use bullet points for lists. Be specific to this trip.`
-
-      // Build conversation history for Gemini multi-turn
-      const history = messages.map(m => ({
-        role:  m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }],
-      }))
-
-      const contents = [
-        { role: 'user',  parts: [{ text: systemCtx }] },
-        { role: 'model', parts: [{ text: 'Understood! I\'m ready to help with your trip.' }] },
-        ...history,
-        { role: 'user',  parts: [{ text: q }] },
-      ]
-
-      const response = await ai.models.generateContent({ model: MODEL, contents })
-      const reply = response.candidates?.[0]?.content?.parts?.[0]?.text
-        || "Sorry, I couldn't get a response. Please try again."
-
-      setMessages(prev => [...prev, { role: 'assistant', content: reply }])
+      if (pending.current?.text!==q) pending.current={text:q,id:crypto.randomUUID()}
+      const result=await plannerRequest({action:'message',id:trip.id,text:q,requestId:pending.current.id})
+      pending.current=null
+      if(result.trip) onTripChange(result.trip)
+      setMessages(prev => [...prev, {role:'assistant',content:result.reply}])
     } catch (err) {
-      console.error('TripAIChat Gemini error:', err)
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        content: err.message.includes('API key')
-          ? '⚠️ Gemini API key not configured. Add VITE_GOOGLE_GEMINI_API_KEY to your .env file.'
-          : `Error: ${err.message}. Please try again.`
-      }])
+      setInput(q)
+      setMessages(prev => [...prev, {role:'assistant',content:err.message}])
     } finally {
       setLoading(false)
     }

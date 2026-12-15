@@ -1,17 +1,16 @@
 import React, { useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Input } from '@/components/ui/input'
-import { AI_PROMPT, SelectBudgetOptions, SelectTravelesList } from '@/constants/options'
+import { SelectBudgetOptions, SelectTravelesList } from '@/constants/options'
 import { toast } from 'sonner'
-import { generateAiResponse, parseAiJson, hasGeminiKey } from '@/lib/gemini'
+import { plannerRequest } from '@/lib/planner'
 import { FcGoogle } from 'react-icons/fc'
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth'
-import { doc, setDoc } from 'firebase/firestore'
-import { db, auth } from '@/service/firebaseConfig'
+import { auth } from '@/service/firebaseConfig'
 import { useNavigate } from 'react-router-dom'
 import {
   LoaderCircle, Sparkles, ArrowRight, MapPin, Calendar,
-  DollarSign, Users, CheckCircle2, X, AlertCircle, RefreshCw
+  DollarSign, Users, CheckCircle2, X, RefreshCw
 } from 'lucide-react'
 import AddressAutocomplete from '@/components/custom/AddressAutocomplete'
 
@@ -122,21 +121,7 @@ function OptionCard({ item, selected, onClick }) {
 }
 
 /* ── Loading overlay with tips ── */
-const LOADING_TIPS = [
-  'Curating the best activities for your style…',
-  'Finding hidden gems locals love…',
-  'Matching hotels to your budget…',
-  'Building your day-by-day schedule…',
-  'Adding dining recommendations…',
-  'Almost ready — finalizing your itinerary!',
-]
-
-function LoadingOverlay() {
-  const [tipIdx, setTipIdx] = useState(0)
-  React.useEffect(() => {
-    const t = setInterval(() => setTipIdx(i => (i + 1) % LOADING_TIPS.length), 2800)
-    return () => clearInterval(t)
-  }, [])
+function LoadingOverlay({ stage }) {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
@@ -151,43 +136,42 @@ function LoadingOverlay() {
         </div>
         <h3 className="text-xl font-bold mb-3" style={{ fontFamily: 'Sora, sans-serif' }}>Generating your trip…</h3>
         <AnimatePresence mode="wait">
-          <motion.p key={tipIdx}
+          <motion.p key={stage}
             initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.35 }}
-            className="text-sm text-muted-foreground min-h-[1.5rem]"
+            role="status" className="text-sm text-muted-foreground min-h-[1.5rem]"
           >
-            {LOADING_TIPS[tipIdx]}
+            {stage}
           </motion.p>
         </AnimatePresence>
-        <div className="mt-5 flex gap-1.5 justify-center">
-          {LOADING_TIPS.map((_, i) => (
-            <div key={i} className={`h-1 rounded-full transition-all duration-500 ${i === tipIdx ? 'w-6 bg-primary' : 'w-1.5 bg-muted'}`} />
-          ))}
-        </div>
       </div>
     </motion.div>
   )
 }
 
-/* ── No API key banner ── */
-function NoKeyBanner({ type }) {
-  return (
-    <div className="flex items-start gap-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-800 dark:text-amber-300 text-xs mb-4">
-      <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-      <span>
-        <strong>{type} API key not configured.</strong> Add it to your <code>.env</code> file. Check <code>.env.example</code> for instructions.
-      </span>
-    </div>
-  )
-}
-
-/* ── Main component ── */
 export default function CreateTrip() {
   const [formData, setFormData] = useState({})
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)
   const [currentStep, setCurrentStep] = useState(1)
   const navigate = useNavigate()
+  const [stage, setStage] = useState('')
+  const [description, setDescription] = useState('')
+  const [parsing, setParsing] = useState(false)
+  const [searchVersion, setSearchVersion] = useState(0)
+  const submission = React.useRef(null)
+  const extract = async () => {
+    setParsing(true)
+    try {
+      if (!auth.currentUser) await signInWithPopup(auth,new GoogleAuthProvider())
+      const {spec} = await plannerRequest({action:'parse',text:description})
+      const {destination,days,...rest} = spec
+      setFormData({...rest,...(rest.cap && !rest.currency?{currency:''}:{}),noOfDays:days,location:destination ? {properties:{formatted:destination}} : null})
+      setSearchVersion(v=>v+1)
+      setCurrentStep(1)
+      toast.success('Review the preferences and fill in any missing details.')
+    } catch (err) {toast.error(err.message)} finally {setParsing(false)}
+  }
 
   const handlePlaceSelect = useCallback((place) => {
     setFormData(p => ({ ...p, location: place }))
@@ -200,7 +184,7 @@ export default function CreateTrip() {
   const isValid = (step) => {
     switch (step) {
       case 1: return !!formData?.location
-      case 2: return !!formData?.noOfDays && Number(formData.noOfDays) > 0 && Number(formData.noOfDays) <= 10
+      case 2: return !!formData?.noOfDays && Number.isInteger(Number(formData.noOfDays)) && Number(formData.noOfDays) > 0 && Number(formData.noOfDays) <= 10
       case 3: return !!formData?.budget
       case 4: return !!formData?.traveler
       default: return false
@@ -218,43 +202,28 @@ export default function CreateTrip() {
     if (!isValid(1) || !isValid(2) || !isValid(3) || !isValid(4)) {
       toast.error('Please complete all steps.'); return
     }
-    if (!hasGeminiKey()) {
-      toast.error('Gemini API key not configured. See .env.example'); return
+    const spec = {
+      destination:formData.location.properties.formatted, days:Number(formData.noOfDays),
+      budget:formData.budget, traveler:formData.traveler,
     }
-
+    for (const field of ['currency','startDate','transport','interests','accommodation','diet','origin']) {
+      if (formData[field]) spec[field]=formData[field]
+    }
+    if (formData.cap) {
+      if (formData.currency === '') { toast.error('Enter the currency for your spending limit.'); return }
+      spec.cap=Number(formData.cap)
+    }
+    if (formData.travelers) spec.travelers=Number(formData.travelers)
+    const signature=JSON.stringify(spec)
+    if (submission.current?.signature!==signature) submission.current={signature,id:crypto.randomUUID()}
     setLoading(true)
-    const prompt = AI_PROMPT
-      .replace('{location}', formData.location.properties.formatted)
-      .replace('{totalDays}', formData.noOfDays)
-      .replace('{traveler}', formData.traveler)
-      .replace('{budget}', formData.budget)
-
+    setStage('Understanding your travel preferences')
     try {
-      const raw = await generateAiResponse(prompt)
-      const parsed = parseAiJson(raw)
-      if (!parsed) throw new Error('Invalid JSON from AI')
-
-      const docId = Date.now().toString()
-      await setDoc(doc(db, 'AITrips', docId), {
-        userSelection: formData,
-        tripData: parsed,
-        userEmail: auth.currentUser?.email,
-        id: docId,
-        createdAt: new Date().toISOString(),
-      })
-      toast.success('🎉 Trip generated!')
-      navigate('/view-trip/' + docId)
+      const {id} = await plannerRequest({action:'create',id:submission.current.id,spec},setStage)
+      toast.success('Trip saved!')
+      navigate('/view-trip/' + id)
     } catch (err) {
-      console.error(err)
-      if (err.message === 'GEMINI_NO_KEY') {
-        toast.error('Gemini API key missing. Add VITE_GOOGLE_GEMINI_API_KEY to .env')
-      } else if (err?.message?.includes('API_KEY_INVALID') || err?.message?.includes('API key not valid')) {
-        toast.error('Invalid Gemini API key. Check your .env file.')
-      } else if (err?.message?.includes('QUOTA') || err?.message?.includes('quota')) {
-        toast.error('API quota exceeded. Try again later.')
-      } else {
-        toast.error('Generation failed. Please try again.')
-      }
+      toast.error(err.message)
     } finally {
       setLoading(false)
     }
@@ -278,8 +247,7 @@ export default function CreateTrip() {
   const stepContent = {
     1: (
       <div>
-        {!import.meta.env.VITE_GEOAPIFY_API_KEY && <NoKeyBanner type="Geoapify" />}
-        <AddressAutocomplete onPlaceSelect={handlePlaceSelect} />
+        <AddressAutocomplete key={searchVersion} selected={formData.location?.properties?.formatted} onPlaceSelect={handlePlaceSelect} />
         {formData?.location && (
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
             className="mt-3 flex items-center gap-2 text-sm text-primary font-medium">
@@ -339,7 +307,7 @@ export default function CreateTrip() {
 
   return (
     <>
-      <AnimatePresence>{loading && <LoadingOverlay />}</AnimatePresence>
+      <AnimatePresence>{loading && <LoadingOverlay stage={stage} />}</AnimatePresence>
 
       <div className="min-h-screen mesh-bg py-12 px-4 sm:px-6">
         <div className="max-w-2xl mx-auto">
@@ -352,12 +320,18 @@ export default function CreateTrip() {
             </div>
             <h1 className="text-4xl font-bold mb-3" style={{ fontFamily: 'Sora, sans-serif' }}>Plan your dream trip</h1>
             <p className="text-muted-foreground">Answer 4 quick questions and get a complete itinerary in seconds.</p>
-            {!hasGeminiKey() && <NoKeyBanner type="Gemini AI" />}
+
           </motion.div>
 
           {/* Card */}
           <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.1 }} className="card-premium p-8">
+            {currentStep === 1 && <details className="mb-5">
+              <summary className="cursor-pointer text-sm font-medium">Describe your trip in your own words</summary>
+              <textarea className="mt-2 w-full rounded-xl border p-3 bg-card" aria-label="Trip description" maxLength={1400} value={description}
+                onChange={e=>setDescription(e.target.value)} placeholder="Three days in Jaipur for two, under INR 30,000. We like forts and vegetarian food."/>
+              <button className="text-sm text-primary" disabled={parsing || !description.trim()} onClick={extract}>{parsing?'Reading preferences…':'Fill in trip preferences'}</button>
+            </details>}
             <StepIndicator currentStep={currentStep} />
 
             <AnimatePresence mode="wait">
@@ -372,6 +346,18 @@ export default function CreateTrip() {
                   <p className="text-sm text-muted-foreground">{stepSubtitles[currentStep - 1]}</p>
                 </div>
                 {stepContent[currentStep]}
+                {currentStep === 2 && <label className="mt-4 block text-sm">Arrival date (optional)
+                  <Input type="date" value={formData.startDate || ''} onChange={e=>set('startDate',e.target.value)}/></label>}
+                {currentStep === 3 && <div className="mt-4 grid grid-cols-2 gap-3">
+                  <label className="text-sm">Total spending limit<Input type="number" min="1" placeholder="Optional" value={formData.cap || ''} onChange={e=>set('cap',e.target.value)}/></label>
+                  <label className="text-sm">Currency code<Input maxLength={3} value={formData.currency ?? 'USD'} onChange={e=>set('currency',e.target.value.toUpperCase())}/></label>
+                </div>}
+                {currentStep === 4 && <details className="mt-4 text-sm"><summary>Travel preferences</summary>
+                  {[['origin','Starting city'],['travelers','Exact number of travelers'],['interests','Interests'],['diet','Dietary preferences'],['accommodation','Accommodation preferences']].map(([key,label])=>
+                    <label key={key} className="mt-2 block">{label}<Input type={key==='travelers'?'number':'text'} value={formData[key] || ''} onChange={e=>set(key,e.target.value)}/></label>)}
+                  <label className="mt-2 block">Local transport <select value={formData.transport || 'walk'} onChange={e=>set('transport',e.target.value)}>
+                    <option value="walk">Walking</option><option value="bicycle">Cycling</option><option value="drive">Driving</option></select></label>
+                </details>}
               </motion.div>
             </AnimatePresence>
 

@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
-import { db } from '@/service/firebaseConfig'
+import { db, auth } from '@/service/firebaseConfig'
 import { doc, getDoc } from 'firebase/firestore'
+import PlannerDetails from '../components/PlannerDetails'
 import InfoSection       from '../components/InfoSection'
 import Hotels            from '../components/Hotels'
 import PlacesToVisit     from '../components/PlacesToVisit'
@@ -68,6 +69,7 @@ export default function ViewTrip() {
   const fetchTrip = async () => {
     setLoading(true); setError(false)
     try {
+      await auth.authStateReady()
       const snap = await getDoc(doc(db, 'AITrips', tripId))
       if (snap.exists()) setTrip(snap.data())
       else { toast.error('Trip not found'); setError(true) }
@@ -78,6 +80,7 @@ export default function ViewTrip() {
     } finally { setLoading(false) }
   }
 
+  const canInvite = !!trip && (trip.ownerUid ? trip.ownerUid === auth.currentUser?.uid : trip.userEmail === auth.currentUser?.email)
   const handleExport = () => { try { exportTripAsHTML(trip); toast.success('Downloaded!') } catch { toast.error('Export failed.') } }
   const handleCopy   = async () => { try { await copyTripSummary(trip); toast.success('Copied!') } catch { toast.error('Copy failed.') } }
 
@@ -160,6 +163,7 @@ export default function ViewTrip() {
             initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3 }}>
 
+            {['overview','budget','itinerary','map'].includes(active) && <PlannerDetails key={trip.id} trip={trip} section={active} onTripChange={setTrip}/>}
             {active === 'overview' && (
               <div className="space-y-6">
                 <Hotels          trip={trip} />
@@ -167,9 +171,9 @@ export default function ViewTrip() {
                 <PlacesToVisit   trip={trip} />
                 <div className="h-px bg-border" />
                 <TripTimeline    trip={trip} />
-                <TripAIChat      trip={trip} />
+                <TripAIChat      trip={trip} onTripChange={setTrip} />
                 <BudgetEstimator trip={trip} tripId={tripId} />
-                <TripExpenses    tripId={tripId} />
+                <TripExpenses canInvite={canInvite} tripId={tripId} />
                 <CurrencyConverter />
                 <TripNotes       tripId={tripId} />
                 <TripRating      tripId={tripId} />
@@ -182,10 +186,10 @@ export default function ViewTrip() {
             {active === 'map'       && <TripMapView trip={trip} />}
             {active === 'weather'   && <WeatherWidget trip={trip} />}
             {active === 'budget'    && <BudgetEstimator trip={trip} tripId={tripId} />}
-            {active === 'expenses'  && <TripExpenses tripId={tripId} />}
+            {active === 'expenses'  && <TripExpenses canInvite={canInvite} tripId={tripId} />}
             {active === 'converter' && <CurrencyConverter />}
             {active === 'timeline'  && <TripTimeline trip={trip} />}
-            {active === 'ai'        && <TripAIChat trip={trip} />}
+            {active === 'ai'        && <TripAIChat trip={trip} onTripChange={setTrip} />}
             {active === 'notes'     && <TripNotes tripId={tripId} />}
             {active === 'rating'    && <TripRating tripId={tripId} />}
             {active === 'packing'   && <TripChecklist trip={trip} />}
