@@ -1,7 +1,4 @@
-import axios from 'axios'
-
-const BASE = 'https://api.unsplash.com/search/photos'
-const KEY  = import.meta.env.VITE_UNSPLASH_API_KEY
+import { lookup } from '@/lib/planner'
 const cache = new Map()
 
 // ─── HARDCODED per-place URLs ─────────────────────────────────────────────────
@@ -372,14 +369,9 @@ export const getPhotoUrl = async (placeName = '', globalIndex = 0) => {
   }
 
   // 3. Unsplash API with globalIndex to pick different result per card
-  const hasKey = KEY && KEY.length > 20
-  if (hasKey) {
+  {
     try {
-      const res = await axios.get(BASE, {
-        params: { query: clean || placeName, per_page: 10, orientation: 'landscape', client_id: KEY },
-        timeout: 5000,
-      })
-      const results = res.data?.results || []
+      const results = await lookup('photo', clean || placeName)
       if (results.length > 0) {
         const url = results[globalIndex % results.length]?.urls?.regular
         if (url && url.includes('unsplash.com')) {
@@ -411,14 +403,10 @@ export const getCoverPhotoUrl = async (formatted) => {
     if (k.some(w => city.includes(w))) { cache.set(ck, u); return u }
   }
 
-  const hasKey = KEY && KEY.length > 20
-  if (hasKey) {
+  {
     try {
-      const res = await axios.get(BASE, {
-        params: { query: `${city} city landmark`, per_page: 5, orientation: 'landscape', client_id: KEY },
-        timeout: 6000,
-      })
-      const url = res.data?.results?.[0]?.urls?.full || res.data?.results?.[0]?.urls?.regular
+      const results = await lookup('photo', city+' city landmark')
+      const url = results[0]?.urls?.full || results[0]?.urls?.regular
       if (url && url.includes('unsplash.com')) { cache.set(ck, url); return url }
     } catch {
       // API call failed silently, return default
@@ -430,7 +418,4 @@ export const getCoverPhotoUrl = async (formatted) => {
 }
 
 export const clearPhotoCache = () => cache.clear()
-export const getUnsplashPhoto = (q) =>
-  axios.get(BASE, {
-    params: { query: q, per_page: 1, orientation: 'landscape', client_id: KEY },
-  }).catch(() => ({ data: { results: [] } }))
+export const getUnsplashPhoto = async q => ({data:{results:await lookup('photo',q)}})

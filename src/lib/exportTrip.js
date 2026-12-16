@@ -1,6 +1,8 @@
 /**
  * Generates a well-formatted HTML file for printing / saving as PDF
  */
+const escapeText = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+
 export function exportTripAsHTML(trip) {
   const sel = trip?.userSelection || {}
   const data = trip?.tripData?.tripData || {}
@@ -17,7 +19,7 @@ export function exportTripAsHTML(trip) {
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>${location} — Trip Itinerary</title>
+  <title>${escapeText(location)} — Trip Itinerary</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Segoe UI', system-ui, sans-serif; color: #1e293b; background: #fff; padding: 32px; max-width: 800px; margin: 0 auto; }
@@ -45,12 +47,12 @@ export function exportTripAsHTML(trip) {
 </head>
 <body>
   <div class="header">
-    <h1>✈️ ${location}</h1>
+    <h1>✈️ ${escapeText(location)}</h1>
     <p>AI-Generated Travel Itinerary by TripCortex</p>
     <div class="badges">
-      <span class="badge">📅 ${days} Days</span>
-      ${budget ? `<span class="badge">💰 ${budget}</span>` : ''}
-      ${traveler ? `<span class="badge">👥 ${traveler}</span>` : ''}
+      <span class="badge">📅 ${escapeText(days)} Days</span>
+      ${budget ? `<span class="badge">💰 ${escapeText(budget)}</span>` : ''}
+      ${traveler ? `<span class="badge">👥 ${escapeText(traveler)}</span>` : ''}
     </div>
   </div>
 
@@ -58,14 +60,14 @@ export function exportTripAsHTML(trip) {
   <div class="section-title">Daily Itinerary</div>
   ${itinerary.map(day => `
     <div class="day-block">
-      <div class="day-header">${day.day}</div>
+      <div class="day-header">${escapeText(day.day)}</div>
       ${(day.activities || []).map(act => `
         <div class="activity">
-          <div class="activity-name">${act.placeName || ''}</div>
-          <div class="activity-desc">${act.placeDetails || ''}</div>
+          <div class="activity-name">${escapeText(act.placeName || '')}</div>
+          <div class="activity-desc">${escapeText(act.placeDetails || '')}</div>
           <div class="activity-meta">
-            ${act.timeSpent ? `<span>🕒 ${act.timeSpent}</span>` : ''}
-            ${act.ticketPricing ? `<span>🎟️ ${act.ticketPricing}</span>` : ''}
+            ${act.timeSpent ? `<span>🕒 ${escapeText(act.timeSpent)}</span>` : ''}
+            ${act.ticketPricing ? `<span>🎟️ ${escapeText(act.ticketPricing)}</span>` : ''}
           </div>
         </div>
       `).join('')}
@@ -78,9 +80,9 @@ export function exportTripAsHTML(trip) {
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">
     ${hotels.map(h => `
       <div class="hotel-card">
-        <div class="hotel-name">${h.hotelName || ''}</div>
-        <div class="hotel-meta">📍 ${h.hotelAddress || ''}</div>
-        <div class="hotel-meta">⭐ ${(h.rating || '').split('(')[0]} &nbsp; 💰 ${h.price_per_night_usd || h.price_range || ''}</div>
+        <div class="hotel-name">${escapeText(h.hotelName || '')}</div>
+        <div class="hotel-meta">📍 ${escapeText(h.hotelAddress || '')}</div>
+        <div class="hotel-meta">⭐ ${escapeText((h.rating || '').split('(')[0])} &nbsp; 💰 ${escapeText(h.price_per_night_usd || h.price_range || '')}</div>
       </div>
     `).join('')}
   </div>
@@ -88,7 +90,7 @@ export function exportTripAsHTML(trip) {
 
   ${notes ? `
   <div class="section-title">Travel Tips</div>
-  <div class="notes">${notes}</div>
+  <div class="notes">${escapeText(notes)}</div>
   ` : ''}
 
   <div class="footer">

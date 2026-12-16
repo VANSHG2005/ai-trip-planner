@@ -1,3 +1,4 @@
+import { displayRates } from '../../shared/exchange.js'
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 
 const CURRENCIES = [
@@ -43,8 +44,7 @@ export function CurrencyProvider({ children }) {
   const [rates, setRates] = useState(STATIC)
 
   useEffect(() => {
-    fetch('https://open.er-api.com/v6/latest/USD')
-      .then(r => r.json())
+    displayRates()
       .then(d => { if (d?.rates) setRates(d.rates) })
       .catch(() => {})
   }, [])

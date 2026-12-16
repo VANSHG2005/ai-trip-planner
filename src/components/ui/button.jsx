@@ -52,4 +52,6 @@ function Button({
   );
 }
 
+// buttonVariants is the shared styling API used by dialog actions.
+// eslint-disable-next-line react-refresh/only-export-components
 export { Button, buttonVariants }

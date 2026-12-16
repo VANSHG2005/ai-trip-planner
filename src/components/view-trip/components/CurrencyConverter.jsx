@@ -1,10 +1,9 @@
+import { displayRates } from '../../../../shared/exchange.js'
 import React, { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeftRight, ChevronDown, ChevronUp, RefreshCw, Loader2 } from 'lucide-react'
 import { useCurrency } from '@/context/CurrencyContext'
 
-let RATE_CACHE = null
-let CACHE_TS   = 0
 
 export default function CurrencyConverter() {
   const { currency: ctxCurrency, currencies = [] } = useCurrency()
@@ -23,18 +22,11 @@ export default function CurrencyConverter() {
   }, [ctxCurrency?.code])
 
   const fetchRates = useCallback(async (force = false) => {
-    const now = Date.now()
-    if (!force && RATE_CACHE && now - CACHE_TS < 3_600_000) {
-      setRates(RATE_CACHE); setLastUpd(new Date(CACHE_TS)); return
-    }
     setLoading(true); setError(null)
     try {
-      const res  = await fetch('https://open.er-api.com/v6/latest/USD')
-      const data = await res.json()
-      if (data.result === 'success') {
-        RATE_CACHE = data.rates; CACHE_TS = now
-        setRates(data.rates); setLastUpd(new Date())
-      } else throw new Error('Bad response')
+      const result = await displayRates(force)
+      setRates(result.rates)
+      setLastUpd(new Date(result.time))
     } catch {
       setError('Using offline estimates.')
       setRates({ USD:1, EUR:0.92, GBP:0.79, JPY:149.5, INR:83.1, AUD:1.52, CAD:1.36,

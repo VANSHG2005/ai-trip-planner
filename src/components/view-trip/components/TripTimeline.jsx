@@ -10,7 +10,7 @@ export default function TripTimeline({ trip }) {
   const days      = Number(trip?.userSelection?.noOfDays || itinerary.length || 0)
   const tripKey   = `timeline-${trip?.id || 'default'}`
 
-  const [timelineData, setTimelineData] = useLocalStorage(tripKey, { startDate: '', checkedDays: {} })
+  const [timelineData, setTimelineData] = useLocalStorage(tripKey, { startDate: trip?.planner?.spec?.startDate || '', checkedDays: {} })
   const startDate   = timelineData.startDate   || ''
   const checkedDays = timelineData.checkedDays || {}
 

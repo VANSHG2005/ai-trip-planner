@@ -6,11 +6,7 @@ import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore'
 import { toast } from 'sonner'
 import { useCurrency } from '@/context/CurrencyContext'
 
-const PRESETS = {
-  Cheap:    { hotel: 25,  food: 15,  activities: 10, transport: 5  },
-  Moderate: { hotel: 80,  food: 40,  activities: 25, transport: 15 },
-  Luxury:   { hotel: 250, food: 120, activities: 80, transport: 50 },
-}
+import { PRESETS, PARTY } from '../../../../shared/budget'
 
 const CATS = [
   { key: 'hotel',      label: 'Accommodation',   color: 'bg-blue-500'   },
@@ -24,8 +20,7 @@ export default function BudgetEstimator({ trip, tripId }) {
   const budgetType = trip?.userSelection?.budget || 'Moderate'
   const days       = Number(trip?.userSelection?.noOfDays || 3)
   const travStr    = trip?.userSelection?.traveler || '1'
-  const travelers  = travStr.includes('10') ? 8 : travStr.includes('5') ? 4
-                   : travStr.includes('3') ? 3 : travStr.includes('2') ? 2 : 1
+  const travelers = trip.planner?.spec?.travelers || PARTY[travStr] || 1
 
   const preset = PRESETS[budgetType] || PRESETS.Moderate
 

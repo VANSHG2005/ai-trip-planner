@@ -1,5 +1,6 @@
+import 'leaflet/dist/leaflet.css'
 import React, { useEffect, useRef, useState } from 'react'
-import { motion } from 'framer-motion' // eslint-disable-line no-unused-vars
+import { motion } from 'framer-motion'
 import { Map, ExternalLink, MapPin, Loader2 } from 'lucide-react'
 
 // Fallback city coordinates so map always loads even without geoCoordinates in trip data
@@ -48,7 +49,7 @@ export default function TripMapView({ trip }) {
       const lat = act.geoCoordinates?.latitude
       const lng = act.geoCoordinates?.longitude
       // Only add if coordinates look valid (not 0,0)
-      if (lat && lng && (Math.abs(lat) > 0.01 || Math.abs(lng) > 0.01)) {
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
         places.push({ lat, lng, label: act.placeName, type: 'activity', day: di+1, detail: act.placeDetails?.slice(0,80) })
       }
     })
@@ -56,7 +57,7 @@ export default function TripMapView({ trip }) {
   hotels.forEach(h => {
     const lat = h.geoCoordinates?.latitude
     const lng = h.geoCoordinates?.longitude
-    if (lat && lng && (Math.abs(lat) > 0.01 || Math.abs(lng) > 0.01)) {
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
       places.push({ lat, lng, label: h.hotelName || h.hotel_name, type: 'hotel', detail: h.hotelAddress || '' })
     }
   })
@@ -75,28 +76,10 @@ export default function TripMapView({ trip }) {
     const el = containerRef.current
     if (!el) return
 
-    // Load Leaflet CSS + JS from CDN
+    let disposed = false
     const loadLeaflet = async () => {
-      if (!document.getElementById('leaflet-css')) {
-        const link = document.createElement('link')
-        link.id = 'leaflet-css'
-        link.rel = 'stylesheet'
-        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
-        document.head.appendChild(link)
-      }
-
-      if (!window.L) {
-        await new Promise((res, rej) => {
-          const script = document.createElement('script')
-          script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
-          script.onload = res
-          script.onerror = rej
-          document.head.appendChild(script)
-        })
-      }
-
-      const L = window.L
-      if (!L) { setError(true); return }
+      const { default: L } = await import('leaflet')
+      if (disposed) return
 
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove()
@@ -134,15 +117,22 @@ export default function TripMapView({ trip }) {
           })
           const dest = trip?.userSelection?.location?.properties?.formatted || 'Destination'
           L.marker(center, { icon: cityIcon }).addTo(map)
-            .bindPopup(`<b>${dest}</b><br/><small>Your destination</small>`, { maxWidth: 200 })
+            .bindPopup(Object.assign(document.createElement('span'),{textContent:dest}), { maxWidth: 200 })
         }
 
         places.forEach(p => {
           const icon = p.type === 'hotel' ? hotelIcon : actIcon
           L.marker([p.lat, p.lng], { icon }).addTo(map)
-            .bindPopup(`<b>${p.label}</b>${p.day ? `<br/><small>Day ${p.day}</small>` : ''}${p.detail ? `<br/><small>${p.detail}…</small>` : ''}`, { maxWidth: 220 })
+            .bindPopup(Object.assign(document.createElement('span'),{textContent:[p.label, p.day && 'Day '+p.day, p.detail].filter(Boolean).join(' · ')}), { maxWidth: 220 })
         })
 
+        itinerary.forEach((day,index)=>{
+          if(day.route?.path?.length>1){
+            const points=day.route.path.map(p=>[p.latitude,p.longitude])
+            L.polyline(points,{color:['#3067bd','#167658','#944a73'][index%3],weight:4}).addTo(map)
+          }
+        })
+        if(places.length>1) map.fitBounds(places.map(p=>[p.lat,p.lng]),{padding:[24,24],maxZoom:15})
         setReady(true)
       } catch (e) {
         console.error('Map error:', e)
@@ -153,6 +143,7 @@ export default function TripMapView({ trip }) {
     loadLeaflet().catch(() => setError(true))
 
     return () => {
+      disposed = true
       if (mapInstanceRef.current) { mapInstanceRef.current.remove(); mapInstanceRef.current = null }
     }
   }, [trip]) // eslint-disable-line
