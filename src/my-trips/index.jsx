@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { collection, query, where, getDocs, doc, deleteDoc, getDoc } from 'firebase/firestore'
-import { db } from '@/service/firebaseConfig'
+import { db, auth } from '@/service/firebaseConfig'
 import { motion, AnimatePresence } from 'framer-motion'
 import UserTripCard from './component/UserTripCard'
 import SkeletonCard from './component/SkeletonCard'
@@ -16,9 +16,9 @@ export default function MyTrips() {
   const navigate = useNavigate()
 
   useEffect(() => {
-    const user = JSON.parse(localStorage.getItem('user'))
-    if (!user) { navigate('/'); return }
-    fetchAllTrips(user)
+    let active=true
+    auth.authStateReady().then(()=>{if(active){if(auth.currentUser)fetchAllTrips(auth.currentUser);else navigate('/')}})
+    return ()=>{active=false}
   }, [navigate])
 
   const fetchAllTrips = async (user) => {

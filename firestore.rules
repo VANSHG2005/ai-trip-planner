@@ -1,85 +1,59 @@
-// ============================================================
-// TripCortex Firestore Security Rules
-// Deploy with: firebase deploy --only firestore:rules
-// ============================================================
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // ── AITrips ─────────────────────────────────────────────
-    // Owner can read/write. Authenticated users can read (for group sharing).
-    match /AITrips/{tripId} {
-      allow read:  if request.auth != null;
-      allow write: if request.auth != null
-                   && (resource == null
-                       || resource.data.userEmail == request.auth.token.email);
+    function signed() {
+      return request.auth != null && request.auth.token.email_verified == true;
     }
-
-    // ── BudgetSettings ──────────────────────────────────────
-    // Keyed by tripId. Any authenticated user can read.
-    // Any authenticated user in the collaborators list (or creating) can write.
-    match /BudgetSettings/{tripId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-                   && (
-                     // Document doesn't exist yet (creating)
-                     resource == null
-                     // Or user is in the collaborators list
-                     || request.auth.token.email in resource.data.collaborators
-                     // Or user is the original saver
-                     || resource.data.savedByUid == request.auth.uid
-                   );
+    function email() { return request.auth.token.email; }
+    function owns(data) {
+      return signed() && data.userEmail == email() &&
+        data.get('ownerUid', request.auth.uid) == request.auth.uid;
     }
-
-    // ── TripExpenses ────────────────────────────────────────
-    // Keyed by tripId. Any authenticated user can read.
-    // Any authenticated user in editors list (or creating) can write.
-    match /TripExpenses/{tripId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-                   && (
-                     resource == null
-                     || request.auth.token.email in resource.data.editors
-                     // Also allow if user's display name is in members
-                     // (fallback for users who were added by name not email)
-                     || true // Relax for group trips — all authenticated users can edit
-                   );
+    function owner(id) {
+      return owns(get(/databases/$(database)/documents/AITrips/$(id)).data);
     }
-
-    // ── TripChecklist ───────────────────────────────────────
-    match /TripChecklist/{docId} {
-      allow read, write: if request.auth != null;
+    function editor(id) {
+      let path = /databases/$(database)/documents/TripExpenses/$(id);
+      return signed() && exists(path) && email() in get(path).data.get('editors', []);
     }
-
-    // ── GroupTrips ──────────────────────────────────────────
-    match /GroupTrips/{tripId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-                   && (
-                     resource == null
-                     || resource.data.ownerId == request.auth.uid
-                     || (resource.data.members != null
-                         && resource.data.members.exists(
-                             member,
-                             member.email == request.auth.token.email))
-                   );
+    function access(id) { return signed() && (owner(id) || editor(id)); }
+    function validTrip(id) {
+      let d = request.resource.data;
+      return owns(d) && d.id == id && d.userSelection is map && d.tripData.tripData is map &&
+        d.tripData.tripData.itinerary is list && d.tripData.tripData.itinerary.size() >= 1 &&
+        d.tripData.tripData.itinerary.size() <= 10 && d.tripData.tripData.hotels is list &&
+        d.planner.spec.days is int && d.planner.spec.days >= 1 && d.planner.spec.days <= 10 &&
+        d.planner.schemaVersion in [1, 2] && d.planner.revision is int &&
+        d.planner.revision > 0 && d.planner.messages is list && d.planner.messages.size() <= 16;
     }
-
-    // ── UserProfiles ─────────────────────────────────────────
+    match /AITrips/{id} {
+      allow get: if signed() && (!exists(/databases/$(database)/documents/AITrips/$(id)) || owns(resource.data) || editor(id));
+      // My Trips queries by verified email; ownership fields are immutable.
+      allow list: if signed() && resource.data.userEmail == email();
+      allow create: if validTrip(id) && request.resource.data.ownerUid == request.auth.uid && request.resource.data.planner.revision == 1;
+      allow update: if owns(resource.data) && validTrip(id) && request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.planner.revision == resource.data.get('planner', {}).get('revision', 0) + 1;
+      allow delete: if owns(resource.data);
+    }
+    match /TripExpenses/{id} {
+      allow get: if access(id);
+      allow list: if signed() && email() in resource.data.editors;
+      allow create: if owner(id) && request.resource.data.tripId == id && request.resource.data.editors is list;
+      allow update: if request.resource.data.tripId == id && request.resource.data.editors is list &&
+        (owner(id) || (editor(id) && request.resource.data.editors == resource.data.editors));
+      allow delete: if owner(id);
+    }
+    match /{collection}/{id} {
+      allow read, write: if collection in ['TripNotes','TripRatings','TripChecklist','BudgetSettings'] && access(id);
+    }
     match /UserProfiles/{uid} {
-      allow read:  if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if signed() && uid == request.auth.uid;
     }
-
-    // ── TripNotes ────────────────────────────────────────────
-    match /TripNotes/{docId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // ── TripRatings ──────────────────────────────────────────
-    match /TripRatings/{docId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+    match /GroupTrips/{id} {
+      allow create, update: if signed() && owner(request.resource.data.tripId) &&
+        id == 'group_' + request.resource.data.tripId;
+      allow read: if signed() && access(resource.data.tripId);
+      allow delete: if signed() && owner(resource.data.tripId);
     }
   }
 }

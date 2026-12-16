@@ -75,7 +75,6 @@ export default function JoinTrip() {
 
   const destination = tripData?.userSelection?.location?.properties?.formatted || 'Trip'
   const days = tripData?.userSelection?.noOfDays
-  const budget = tripData?.userSelection?.budget
   const memberCount = groupData?.members?.length || 0
 
   return (

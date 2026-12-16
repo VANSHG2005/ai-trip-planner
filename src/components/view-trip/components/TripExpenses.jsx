@@ -41,7 +41,7 @@ function greedySettle(members, expenses) {
   return { balance: bal, settlements: res }
 }
 
-export default function TripExpenses({ tripId }) {
+export default function TripExpenses({ tripId, canInvite }) {
   const { formatAmount } = useCurrency()
   const [expanded, setExpanded] = useState(false)
   const [expenses, setExpenses] = useState([])
@@ -103,6 +103,7 @@ export default function TripExpenses({ tripId }) {
         expenses: exp, members: mem, settled: set, editors: ed,
         tripId, updatedBy: user.email, updatedAt: serverTimestamp(),
       }, { merge: true })
+      return true
     } catch (err) {
       toast.error(`Could not save: ${err.message}`)
     } finally {
@@ -155,11 +156,11 @@ export default function TripExpenses({ tripId }) {
     const updEd  = [...editors, email]
     const name   = email.split('@')[0]
     const updMem = members.includes(name) ? members : [...members, name]
+    if (!await persist({ ed: updEd, mem: updMem })) return
     setEditors(updEd)
     setMembers(updMem)
     setInviteEmail('')
     setShowInvite(false)
-    await persist({ ed: updEd, mem: updMem })
     toast.success(
       `Added ${email} as editor. Share the trip URL with them — they'll see all expenses when they open it.`,
       { duration: 6000 }
@@ -236,10 +237,10 @@ export default function TripExpenses({ tripId }) {
                   <div className="mt-4 mb-4">
                     <div className="flex items-center justify-between mb-2">
                       <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Group Members</p>
-                      <button onClick={() => setShowInvite(v => !v)}
+                      {canInvite && <button onClick={() => setShowInvite(v => !v)}
                         className="flex items-center gap-1 text-xs text-primary font-medium hover:underline cursor-pointer">
                         <UserPlus className="w-3.5 h-3.5" /> Invite
-                      </button>
+                      </button>}
                     </div>
 
                     <AnimatePresence>

@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react'
-// eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate, Link } from 'react-router-dom'
 import { collection, query, where, getDocs, doc, getDoc, setDoc } from 'firebase/firestore'
